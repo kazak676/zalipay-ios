@@ -232,7 +232,8 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
             return;
         }
 
-        NSData *respKey = ZPHMAC(macKey, [NSString stringWithFormat:@"resp|%@|%@", d, n].dataUsingEncoding:NSUTF8StringEncoding]);
+        NSString *respStr = [NSString stringWithFormat:@"resp|%@|%@", d, n];
+        NSData *respKey = ZPHMAC(macKey, [respStr dataUsingEncoding:NSUTF8StringEncoding]);
         NSData *nonce = [NSData dataWithBytes:(const uint8_t *)data.bytes + 4 length:12];
         NSData *ct = [NSData dataWithBytes:(const uint8_t *)data.bytes + 16 length:data.length - 16];
         NSMutableData *plain = [NSMutableData dataWithLength:ct.length - 16];
