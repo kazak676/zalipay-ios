@@ -21,6 +21,7 @@
 		A10000010000000000000021 /* ZPProfileStore.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000042 /* ZPProfileStore.m */; };
 		A10000010000000000000022 /* ZPOnboardingViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000044 /* ZPOnboardingViewController.m */; };
 		A10000010000000000000031 /* ZPAESGCM.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000052 /* ZPAESGCM.c */; };
+		A10000010000000000000041 /* ZPStreamResolver.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000062 /* ZPStreamResolver.m */; };
 		A1000001000000000000000A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000014 /* Images.xcassets */; };
 		A1000001000000000000000B /* LaunchScreen.xib in Resources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000015 /* LaunchScreen.xib */; };
 		A10000010000000000000010 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000010000000000000020 /* UIKit.framework */; };
@@ -64,6 +65,8 @@
 		A20000010000000000000044 /* ZPOnboardingViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZPOnboardingViewController.m; sourceTree = "<group>"; };
 		A20000010000000000000051 /* ZPAESGCM.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ZPAESGCM.h; sourceTree = "<group>"; };
 		A20000010000000000000052 /* ZPAESGCM.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = ZPAESGCM.c; sourceTree = "<group>"; };
+		A20000010000000000000061 /* ZPStreamResolver.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ZPStreamResolver.h; sourceTree = "<group>"; };
+		A20000010000000000000062 /* ZPStreamResolver.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZPStreamResolver.m; sourceTree = "<group>"; };
 		A20000010000000000000023 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		A30000010000000000000001 /* ZalipayIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZalipayIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -110,6 +113,8 @@
 				A20000010000000000000044 /* ZPOnboardingViewController.m */,
 				A20000010000000000000051 /* ZPAESGCM.h */,
 				A20000010000000000000052 /* ZPAESGCM.c */,
+				A20000010000000000000061 /* ZPStreamResolver.h */,
+				A20000010000000000000062 /* ZPStreamResolver.m */,
 				A20000010000000000000007 /* ZPPosterView.h */,
 				A20000010000000000000008 /* ZPPosterView.m */,
 				A20000010000000000000009 /* ZPHomeViewController.h */,
@@ -241,6 +246,7 @@
 				A10000010000000000000021 /* ZPProfileStore.m in Sources */,
 				A10000010000000000000022 /* ZPOnboardingViewController.m in Sources */,
 				A10000010000000000000031 /* ZPAESGCM.c in Sources */,
+				A10000010000000000000041 /* ZPStreamResolver.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

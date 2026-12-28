@@ -7,7 +7,10 @@
 #import "ZPColors.h"
 #import "ZPAPIClient.h"
 #import "ZPCatalogItem.h"
+#import "ZPStreamResolver.h"
 #import <QuartzCore/QuartzCore.h>
+#import <AVKit/AVKit.h>
+#import <AVFoundation/AVFoundation.h>
 
 @interface ZPCatalogCell : UITableViewCell
 @property (nonatomic, strong) UIImageView *posterView;
@@ -165,7 +168,8 @@
 @end
 
 
-@interface ZPCatalogViewController () <UITableViewDataSource, UITableViewDelegate>
+@interface ZPCatalogViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate>
+@property (nonatomic, strong) NSArray *pendingStreams;
 @property (nonatomic, strong) UISegmentedControl *typeControl;
 @property (nonatomic, strong) UISegmentedControl *sortControl;
 @property (nonatomic, strong) UITableView *tableView;
@@ -347,17 +351,67 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     ZPCatalogItem *item = self.items[indexPath.row];
+    [self resolveStreamsForItem:item];
+}
 
-    NSString *msg = [NSString stringWithFormat:@"%@\n\n%@\n\n%@",
-                     [item displayTitle],
-                     [item displaySubtitle],
-                     item.about.length > 0 ? item.about : @"Описание отсутствует."];
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Фильм"
+- (void)resolveStreamsForItem:(ZPCatalogItem *)item {
+    UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    sp.center = CGPointMake(self.view.bounds.size.width / 2.0, self.view.bounds.size.height / 2.0);
+    sp.tag = 5011;
+    [self.view addSubview:sp];
+    [sp startAnimating];
+
+    __weak typeof(self) weakSelf = self;
+    [[ZPStreamResolver sharedResolver] resolveStreamsForItem:item completion:^(NSArray *streams, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [sp stopAnimating];
+        [sp removeFromSuperview];
+
+        if (error || streams.count == 0) {
+            NSString *msg = error ? error.localizedDescription : @"Источники не найдены";
+            UIAlertView *a = [[UIAlertView alloc] initWithTitle:[item displayTitle]
+                                                        message:msg
+                                                       delegate:nil
+                                              cancelButtonTitle:@"OK"
+                                              otherButtonTitles:nil];
+            [a show];
+            return;
+        }
+
+        strongSelf.pendingStreams = streams;
+        ZPStream *first = streams[0];
+        NSString *msg = [NSString stringWithFormat:@"Найдено источников: %lu\n%@ · %@\n\n%@",
+                         (unsigned long)streams.count,
+                         first.provider,
+                         first.quality.length > 0 ? first.quality : @"—",
+                         first.urlString];
+        UIAlertView *a = [[UIAlertView alloc] initWithTitle:[item displayTitle]
                                                     message:msg
-                                                   delegate:nil
-                                          cancelButtonTitle:@"OK"
-                                          otherButtonTitles:nil];
-    [alert show];
+                                                   delegate:strongSelf
+                                          cancelButtonTitle:@"Закрыть"
+                                          otherButtonTitles:@"Смотреть", nil];
+        a.tag = 7001;
+        [a show];
+    }];
+}
+
+- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (alertView.tag == 7001 && buttonIndex != alertView.cancelButtonIndex && self.pendingStreams.count > 0) {
+        ZPStream *s = self.pendingStreams[0];
+        [self playURLString:s.urlString];
+    }
+}
+
+- (void)playURLString:(NSString *)urlString {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) return;
+    AVPlayer *player = [AVPlayer playerWithURL:url];
+    AVPlayerViewController *vc = [[AVPlayerViewController alloc] init];
+    vc.player = player;
+    [self presentViewController:vc animated:YES completion:^{
+        [player play];
+    }];
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
