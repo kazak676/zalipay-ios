@@ -2,7 +2,7 @@
 //  ZPAPIClient.h
 //  ZalipayIOS
 //
-//  Сетевой клиент каталога (по протоколу APK: /v1/vokino/catalog).
+//  Сетевой клиент каталога (протокол APK: /v1/vokino/catalog + /v1/session).
 //
 
 #import <Foundation/Foundation.h>
@@ -24,7 +24,7 @@ typedef void (^ZPImageCompletion)(UIImage *image, NSError *error);
 + (instancetype)sharedClient;
 
 @property (nonatomic, copy) NSString *baseURL;      // default: https://api.zalipay.app
-@property (nonatomic, copy) NSString *apiKey;       // optional X-Zalipay-Key
+@property (nonatomic, copy) NSString *apiKey;       // optional X-Zalipay-Key (по умолчанию — ключ из APK)
 
 - (void)reloadSettings;
 - (NSURLSessionDataTask *)fetchCatalogWithKind:(NSString *)kind
