@@ -54,7 +54,7 @@
     [self.scroll addSubview:self.subtitleLabel];
 
     self.localButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    [self.localButton setTitle:@"Начать с локального профиля" forState:UIControlStateNormal];
+    [self.localButton setTitle:@"Создать локальный профиль" forState:UIControlStateNormal];
     [self.localButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     self.localButton.titleLabel.font = [UIFont boldSystemFontOfSize:17.0];
     self.localButton.backgroundColor = ZPColorAccent();
@@ -74,7 +74,7 @@
     [self.scroll addSubview:self.tgButton];
 
     self.hintLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.hintLabel.text = @"Локальный профиль — это устройство.\nИстория, избранное и прогресс хранятся только здесь.";
+    self.hintLabel.text = @"Локально · без аккаунта.\nПрофиль, избранное и история хранятся только на этом устройстве.";
     self.hintLabel.numberOfLines = 0;
     self.hintLabel.textAlignment = NSTextAlignmentCenter;
     self.hintLabel.font = [UIFont systemFontOfSize:12.0];
