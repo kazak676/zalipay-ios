@@ -39,6 +39,9 @@ typedef void (^ZPImageCompletion)(UIImage *image, NSError *error);
                                        completion:(ZPCatalogCompletion)completion;
 
 - (void)loadImageWithURLString:(NSString *)urlString completion:(ZPImageCompletion)completion;
+
+// VeoVeo lookup (sync.zalipay.app/v1/veoveo/lookup) — возвращает JSON: {found,id,...}.
+- (void)veoveoLookupWithQuery:(NSString *)query completion:(void (^)(NSDictionary *json, NSError *error))completion;
 - (UIImage *)cachedImageForURLString:(NSString *)urlString;
 
 @end

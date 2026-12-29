@@ -381,10 +381,11 @@
 
         strongSelf.pendingStreams = streams;
         ZPStream *first = streams[0];
+        NSString *label = first.title.length > 0 ? first.title : (first.quality.length > 0 ? first.quality : @"—");
         NSString *msg = [NSString stringWithFormat:@"Найдено источников: %lu\n%@ · %@\n\n%@",
                          (unsigned long)streams.count,
                          first.provider,
-                         first.quality.length > 0 ? first.quality : @"—",
+                         label,
                          first.urlString];
         UIAlertView *a = [[UIAlertView alloc] initWithTitle:[item displayTitle]
                                                     message:msg

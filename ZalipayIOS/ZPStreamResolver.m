@@ -4,6 +4,7 @@
 //
 
 #import "ZPStreamResolver.h"
+#import "ZPAPIClient.h"
 
 @implementation ZPStream
 @end
@@ -11,6 +12,27 @@
 @interface ZPStreamResolver ()
 @property (nonatomic, strong) NSURLSession *session;
 @end
+
+
+// Vibix: gq8.a — «p» из /api/v1/embed/* : reverse → base64 → XOR.
+static NSString *zp_decodeVibixP(NSString *p) {
+    if (p.length == 0) return nil;
+    NSMutableString *rev = [NSMutableString stringWithCapacity:p.length];
+    for (NSInteger i = (NSInteger)p.length - 1; i >= 0; i--) {
+        [rev appendFormat:@"%C", [p characterAtIndex:(NSUInteger)i]];
+    }
+    NSUInteger pad = (4 - (rev.length % 4)) % 4;
+    for (NSUInteger i = 0; i < pad; i++) [rev appendString:@"="];
+    NSData *b = [[NSData alloc] initWithBase64EncodedString:rev options:0];
+    if (b.length == 0) return nil;
+    const char *key = "RySdvcyu5iTUxn97vn4HwoniwgxaCynA";
+    NSUInteger klen = strlen(key);
+    NSMutableData *out = [NSMutableData dataWithLength:b.length];
+    const uint8_t *in = b.bytes;
+    uint8_t *dst = out.mutableBytes;
+    for (NSUInteger i = 0; i < b.length; i++) dst[i] = in[i] ^ (uint8_t)key[i % klen];
+    return [[NSString alloc] initWithData:out encoding:NSUTF8StringEncoding];
+}
 
 @implementation ZPStreamResolver
 
@@ -61,11 +83,101 @@
 #pragma mark - resolve
 
 - (void)resolveStreamsForItem:(ZPCatalogItem *)item completion:(ZPStreamCompletion)completion {
+    [self resolveCollapsForItem:item completion:^(NSArray *streams, NSError *error) {
+        if (streams.count > 0) {
+            if (completion) completion(streams, nil);
+            return;
+        }
+        [self listCDNVideoHubForItem:item completion:^(NSArray *hub, NSError *hubError) {
+            if (hub.count > 0) {
+                if (completion) completion(hub, nil);
+                return;
+            }
+            [self listHDVBForItem:item completion:^(NSArray *hdvb, NSError *hdvbError) {
+                if (hdvb.count > 0) {
+                    if (completion) completion(hdvb, nil);
+                    return;
+                }
+                [self listVeoVeoForItem:item completion:^(NSArray *veo, NSError *veoError) {
+                    if (veo.count > 0) {
+                        if (completion) completion(veo, nil);
+                    } else {
+                        if (completion) completion(streams ?: @[], veoError ?: hdvbError ?: hubError ?: error);
+                    }
+                }];
+            }];
+        }];
+    }];
+}
+
+- (void)resolveCollapsForItem:(ZPCatalogItem *)item completion:(ZPStreamCompletion)completion {
     NSArray *hosts = @[
         @[@"https://api.bhcesh.me", @"4c250f7ac0a8c8a658c789186b9a58a5"],
         @[@"https://apicollaps.cc", @"0763bbaae9b9aab3bdd731c918773bd2"]
     ];
     [self tryHostAtIndex:0 hosts:hosts item:item lastError:nil completion:completion];
+}
+
+#pragma mark - CDNVideoHub (листинг озвучек/серий)
+
+- (void)listCDNVideoHubForItem:(ZPCatalogItem *)item completion:(ZPStreamCompletion)completion {
+    if (!item.kpId || [item.kpId integerValue] <= 0) {
+        if (completion) {
+            completion(@[], [NSError errorWithDomain:@"ZPStream" code:-30 userInfo:@{NSLocalizedDescriptionKey: @"VideoHUB: нужен kinopoisk_id"}]);
+        }
+        return;
+    }
+    NSString *urlStr = [NSString stringWithFormat:@"https://plapi.cdnvideohub.com/api/v1/player/sv/playlist?pub=12&aggr=kp&id=%ld", (long)[item.kpId integerValue]];
+    __weak typeof(self) weakSelf = self;
+    [self getData:urlStr headers:@{@"Referer": @"http://lostfilm5.org"} completion:^(NSData *data, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (error || !data) {
+            if (completion) completion(@[], error ?: [NSError errorWithDomain:@"ZPStream" code:-31 userInfo:@{NSLocalizedDescriptionKey: @"VideoHUB: нет ответа"}]);
+            return;
+        }
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSArray *items = [json isKindOfClass:[NSDictionary class]] ? json[@"items"] : nil;
+        if (![items isKindOfClass:[NSArray class]] || items.count == 0) {
+            if (completion) completion(@[], nil);
+            return;
+        }
+        NSMutableArray *streams = [NSMutableArray array];
+        for (NSDictionary *it in items) {
+            if (![it isKindOfClass:[NSDictionary class]]) continue;
+            NSString *cvh = it[@"cvhId"];
+            if (![cvh isKindOfClass:[NSString class]] || cvh.length == 0) continue;
+
+            ZPStream *s = [[ZPStream alloc] init];
+            s.externalID = cvh;
+            s.provider = @"VideoHUB";
+            s.urlString = [NSString stringWithFormat:@"https://plapi.cdnvideohub.com/api/v1/player/sv/video/%@", cvh];
+
+            NSString *voice = it[@"voiceStudio"];
+            NSString *vtype = it[@"voiceType"];
+            NSString *name = it[@"name"];
+            NSNumber *season = it[@"season"];
+            NSNumber *episode = it[@"episode"];
+            NSMutableString *t = [NSMutableString string];
+            if ([voice isKindOfClass:[NSString class]] && voice.length) [t appendString:voice];
+            if ([vtype isKindOfClass:[NSString class]] && vtype.length) {
+                if (t.length) [t appendString:@" · "];
+                [t appendString:vtype];
+            }
+            if ([name isKindOfClass:[NSString class]] && name.length) {
+                if (t.length) [t appendString:@" · "];
+                [t appendString:name];
+            }
+            if ([season isKindOfClass:[NSNumber class]] && [episode isKindOfClass:[NSNumber class]]) {
+                if (t.length) [t appendString:@" · "];
+                [t appendFormat:@"S%@E%@", season, episode];
+            }
+            s.title = t;
+            s.quality = [vtype isKindOfClass:[NSString class]] ? vtype : @"";
+            ([streams addObject:s]);
+        }
+        if (completion) completion(streams, nil);
+    }];
 }
 
 - (void)tryHostAtIndex:(NSUInteger)idx hosts:(NSArray *)hosts item:(ZPCatalogItem *)item
@@ -162,6 +274,167 @@
         } else {
             [strongSelf tryHostAtIndex:idx + 1 hosts:hosts item:item lastError:nil completion:completion];
         }
+    }];
+}
+
+
+#pragma mark - HDVB (apivb.com)
+
+- (void)listHDVBForItem:(ZPCatalogItem *)item completion:(ZPStreamCompletion)completion {
+    if (!item.kpId || [item.kpId integerValue] <= 0) {
+        if (completion) completion(@[], [NSError errorWithDomain:@"ZPStream" code:-40 userInfo:@{NSLocalizedDescriptionKey: @"HDVB: нужен kinopoisk_id"}]);
+        return;
+    }
+    NSString *urlStr = [NSString stringWithFormat:@"https://apivb.com/api/videos.json?token=5e2fe4c70bafd9a7414c4f170ee1b192&id_kp=%ld",
+                        (long)[item.kpId integerValue]];
+    __weak typeof(self) weakSelf = self;
+    [self getData:urlStr headers:@{@"Referer": @"https://apivb.com/"} completion:^(NSData *data, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (error || !data) {
+            if (completion) completion(@[], error ?: [NSError errorWithDomain:@"ZPStream" code:-41 userInfo:@{NSLocalizedDescriptionKey: @"HDVB: нет ответа"}]);
+            return;
+        }
+        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![json isKindOfClass:[NSArray class]] || [(NSArray *)json count] == 0) {
+            if (completion) completion(@[], nil);
+            return;
+        }
+        NSMutableArray *streams = [NSMutableArray array];
+        for (NSDictionary *it in (NSArray *)json) {
+            if (![it isKindOfClass:[NSDictionary class]]) continue;
+            NSString *iframe = it[@"iframe_url"];
+            if (![iframe isKindOfClass:[NSString class]] || iframe.length == 0) continue;
+
+            ZPStream *s = [[ZPStream alloc] init];
+            s.provider = @"HDVB";
+            s.urlString = iframe;
+            NSString *tr = it[@"translator"];
+            NSString *q = it[@"quality"];
+            NSMutableString *t = [NSMutableString string];
+            if ([tr isKindOfClass:[NSString class]] && tr.length) [t appendString:tr];
+            if ([q isKindOfClass:[NSString class]] && q.length) {
+                if (t.length) [t appendString:@" · "];
+                [t appendString:q];
+            }
+            s.title = t;
+            s.quality = [q isKindOfClass:[NSString class]] ? q : @"";
+            [streams addObject:s];
+        }
+        if (completion) completion(streams, nil);
+    }];
+}
+
+
+#pragma mark - Vibix
+
+- (void)listVibixForItem:(ZPCatalogItem *)item completion:(ZPStreamCompletion)completion {
+    NSString *dataType = nil;
+    NSString *dataId = nil;
+    if (item.kpId && [item.kpId integerValue] > 0) {
+        dataType = @"kp";
+        dataId = [NSString stringWithFormat:@"%ld", (long)[item.kpId integerValue]];
+    } else if (item.imdbId.length > 0) {
+        dataType = @"imdb";
+        dataId = [item.imdbId stringByReplacingOccurrencesOfString:@"tt" withString:@""];
+    }
+    if (!dataType) {
+        if (completion) completion(@[], [NSError errorWithDomain:@"ZPStream" code:-50 userInfo:@{NSLocalizedDescriptionKey: @"Vibix: нужен kinopoisk_id/imdb_id"}]);
+        return;
+    }
+    NSString *urlStr = [NSString stringWithFormat:@"https://vibix.org/api/v1/publisher/videos/%@/%@", dataType, dataId];
+    NSURL *url = [NSURL URLWithString:urlStr];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    [req setValue:@"Bearer 33784|LGG8Ja2QYj2Ng2JopyxJ8OoMtDxmzCfolSMseXsz8ab364c5" forHTTPHeaderField:@"Authorization"];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [req setValue:@"Mozilla/5.0" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"https://vibix.org/" forHTTPHeaderField:@"Referer"];
+
+    __weak typeof(self) weakSelf = self;
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+        if (error || ([http isKindOfClass:[NSHTTPURLResponse class]] && http.statusCode >= 400) || !data) {
+            if (completion) completion(@[], error ?: [NSError errorWithDomain:@"ZPStream" code:-51 userInfo:@{NSLocalizedDescriptionKey: @"Vibix: нет ответа"}]);
+            return;
+        }
+        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![json isKindOfClass:[NSDictionary class]]) {
+            if (completion) completion(@[], nil);
+            return;
+        }
+        NSDictionary *d = (NSDictionary *)json;
+        NSString *pub = d[@"publisher-id"] ?: d[@"publisher_id"] ?: d[@"publisherId"];
+        NSString *typ = d[@"type"];
+        NSString *ident = d[@"id"] ?: d[@"data_id"] ?: d[@"dataId"];
+        if (![pub isKindOfClass:[NSString class]]) pub = [pub description];
+        if (![typ isKindOfClass:[NSString class]]) typ = [typ description];
+        if (![ident isKindOfClass:[NSString class]]) ident = [ident description];
+        if (pub.length == 0 || typ.length == 0 || ident.length == 0) {
+            if (completion) completion(@[], nil);
+            return;
+        }
+
+        ZPStream *s = [[ZPStream alloc] init];
+        s.provider = @"Vibix";
+        s.externalID = [NSString stringWithFormat:@"%@|%@|%@", pub, typ, ident];
+        // Следующий шаг — /api/v1/publisher/videos/<publisherId>/<dataType> (см. APK).
+        s.urlString = [NSString stringWithFormat:@"https://vibix.org/api/v1/publisher/videos/%@/%@", pub, typ];
+        s.title = [d[@"name"] isKindOfClass:[NSString class]] ? d[@"name"] : @"Vibix";
+        s.quality = @"";
+        if (completion) completion(@[s], nil);
+    }] resume];
+}
+
+
+#pragma mark - VeoVeo
+
+- (void)listVeoVeoForItem:(ZPCatalogItem *)item completion:(ZPStreamCompletion)completion {
+    if (!item.kpId || [item.kpId integerValue] <= 0) {
+        if (completion) completion(@[], [NSError errorWithDomain:@"ZPStream" code:-60 userInfo:@{NSLocalizedDescriptionKey: @"VeoVeo: нужен kinopoisk_id"}]);
+        return;
+    }
+    NSString *q = [NSString stringWithFormat:@"kp=%ld", (long)[item.kpId integerValue]];
+    __weak typeof(self) weakSelf = self;
+    [[ZPAPIClient sharedClient] veoveoLookupWithQuery:q completion:^(NSDictionary *json, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSNumber *veoId = [json isKindOfClass:[NSDictionary class]] ? json[@"id"] : nil;
+        if (![veoId isKindOfClass:[NSNumber class]] && ![veoId isKindOfClass:[NSString class]]) {
+            if (completion) completion(@[], error);
+            return;
+        }
+        NSString *urlStr = [NSString stringWithFormat:@"https://api.rstprgapipt.com/balancer-api/proxy/playlists/catalog-api/episodes?content-id=%@", veoId];
+        [strongSelf getData:urlStr headers:@{@"Referer": @"https://veoveo.tv/"} completion:^(NSData *data, NSError *e2) {
+            if (e2 || !data) { if (completion) completion(@[], e2); return; }
+            id arr = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            NSMutableArray *streams = [NSMutableArray array];
+            if ([arr isKindOfClass:[NSArray class]]) {
+                for (NSDictionary *ep in (NSArray *)arr) {
+                    if (![ep isKindOfClass:[NSDictionary class]]) continue;
+                    NSString *epTitle = [ep[@"title"] isKindOfClass:[NSString class]] ? ep[@"title"] : @"";
+                    NSArray *vars = ep[@"episodeVariants"];
+                    if (![vars isKindOfClass:[NSArray class]]) continue;
+                    for (NSDictionary *v in vars) {
+                        if (![v isKindOfClass:[NSDictionary class]]) continue;
+                        NSString *fp = v[@"filepath"];
+                        if (![fp isKindOfClass:[NSString class]] || fp.length == 0) continue;
+                        ZPStream *st = [[ZPStream alloc] init];
+                        st.provider = @"VeoVeo";
+                        st.urlString = fp;
+                        NSString *vtitle = [v[@"title"] isKindOfClass:[NSString class]] ? v[@"title"] : @"";
+                        NSMutableString *t = [NSMutableString string];
+                        if (epTitle.length) [t appendString:epTitle];
+                        if (vtitle.length) { if (t.length) [t appendString:@" · "]; [t appendString:vtitle]; }
+                        st.title = t;
+                        st.quality = [v[@"streamQuality"] isKindOfClass:[NSString class]] ? v[@"streamQuality"] : @"";
+                        [streams addObject:st];
+                    }
+                }
+            }
+            if (completion) completion(streams, nil);
+        }];
     }];
 }
 

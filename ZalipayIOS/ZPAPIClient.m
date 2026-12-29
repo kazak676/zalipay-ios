@@ -492,4 +492,54 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
     });
 }
 
+
+#pragma mark - VeoVeo lookup
+
+- (void)veoveoLookupWithQuery:(NSString *)query completion:(void (^)(NSDictionary *json, NSError *error))completion {
+    __weak typeof(self) weakSelf = self;
+    [self ensureSessionWithCompletion:^(NSError *sessionError) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (sessionError) { if (completion) completion(nil, sessionError); return; }
+
+        NSString *urlStr = [NSString stringWithFormat:@"https://sync.zalipay.app/v1/veoveo/lookup?%@&kd=%ld",
+                            query, (long)strongSelf.sessionKd];
+        NSURL *url = [NSURL URLWithString:urlStr];
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+        [req setValue:@"ZalipayTV/1.2.2" forHTTPHeaderField:@"User-Agent"];
+        [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+        if (strongSelf.sessionTicket.length > 0) [req setValue:strongSelf.sessionTicket forHTTPHeaderField:@"X-Zp-Ticket"];
+        if (strongSelf.apiKey.length > 0) [req setValue:strongSelf.apiKey forHTTPHeaderField:@"X-Zalipay-Key"];
+
+        [[strongSelf.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (error) { dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); }); return; }
+            NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+            if ([http isKindOfClass:[NSHTTPURLResponse class]] && http.statusCode >= 400) {
+                NSString *msg = [NSString stringWithFormat:@"veoveo lookup HTTP %ld", (long)http.statusCode];
+                NSError *err = [NSError errorWithDomain:@"ZPAPIClient" code:http.statusCode userInfo:@{NSLocalizedDescriptionKey: msg}];
+                dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, err); });
+                return;
+            }
+            NSData *plain = data;
+            if (ZPHasPrefix(data, "ZPE2", 4) && data.length > 21 + 16 && strongSelf.sessionKey.length == 32) {
+                NSMutableData *aad = [NSMutableData dataWithBytes:data.bytes length:9];
+                [aad appendData:[@"/v1/veoveo/lookup" dataUsingEncoding:NSUTF8StringEncoding]];
+                NSData *nonce = [NSData dataWithBytes:(const uint8_t *)data.bytes + 9 length:12];
+                NSData *ct = [NSData dataWithBytes:(const uint8_t *)data.bytes + 21 length:data.length - 21];
+                NSMutableData *out = [NSMutableData dataWithLength:ct.length - 16];
+                int ok = zp_aes256_gcm_decrypt(strongSelf.sessionKey.bytes, nonce.bytes, aad.bytes, aad.length,
+                                               ct.bytes, ct.length, out.mutableBytes);
+                if (ok) plain = out;
+            }
+            NSDictionary *json = [NSJSONSerialization JSONObjectWithData:plain options:0 error:nil];
+            if (![json isKindOfClass:[NSDictionary class]]) {
+                NSError *err = [NSError errorWithDomain:@"ZPAPIClient" code:-30 userInfo:@{NSLocalizedDescriptionKey: @"veoveo lookup: плохой ответ"}];
+                dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, err); });
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion((NSDictionary *)json, nil); });
+        }] resume];
+    }];
+}
+
 @end
